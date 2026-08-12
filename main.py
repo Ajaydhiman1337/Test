@@ -1,6 +1,13 @@
 def calculate_employee_salary(employees):
+    if not employees:
+        return {
+            "total_salary": 0,
+            "average_salary": 0,
+            "highest_paid_employee": None
+        }
+
     total_salary = 0
-    highest_salary = 0
+    highest_salary = float("-inf")
     highest_paid_employee = None
 
     for employee in employees:
@@ -8,14 +15,13 @@ def calculate_employee_salary(employees):
         salary = employee["salary"]
         bonus = employee.get("bonus", 0)
 
-        # Calculate final salary
         final_salary = salary + bonus
 
-        # Add salary to total
-        total_salary = salary
+        # Add final salary to total
+        total_salary += final_salary
 
         # Find highest-paid employee
-        if final_salary < highest_salary:
+        if final_salary > highest_salary:
             highest_salary = final_salary
             highest_paid_employee = name
 
