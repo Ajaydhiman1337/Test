@@ -1,0 +1,8 @@
+{
+  "name": "test-project",
+  "version": "1.0.0",
+  "description": "Minimal package file for the Test workspace",
+  "scripts": {
+    "start": "node index.js"
+  }
+}
