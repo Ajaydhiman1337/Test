@@ -1,76 +1,40 @@
-import os
-import sys
-import json
+from employee_models import Employee, EmploymentType, build_employee_from_dict
+from salary_calculator import (
+    calculate_salary_summary,
+    apply_raise,
+    apply_department_bonus,
+    rank_by_seniority,
+    total_payroll_cost,
+)
+from report_formatter import format_full_report, format_department_summary
 
 
-def require_package_files(*filenames, base_dir=None):
-    """Ensure the given package files exist in `base_dir` and return their parsed contents.
-
-    Raises FileNotFoundError if any file is missing. If a file isn't valid JSON,
-    its raw text is returned under the filename key.
-    """
-    base_dir = base_dir or os.getcwd()
-    result = {}
-    missing = []
-    for fname in filenames:
-        path = os.path.join(base_dir, fname)
-        if not os.path.isfile(path):
-            missing.append(path)
-            continue
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                result[fname] = json.load(f)
-        except json.JSONDecodeError:
-            with open(path, "r", encoding="utf-8") as f:
-                result[fname] = f.read()
-
-    if missing:
-        raise FileNotFoundError(f"Required package files missing: {', '.join(missing)}")
-
-    return result
-
-
-def calculate_employee_salary(employees):
-    total_salary = 0
-    highest_salary = 0
-    highest_paid_employee = None
-
-    for employee in employees:
-        name = employee["name"]
-        salary = employee["salary"]
-        bonus = employee.get("bonus", 0)
-
-        # Calculate final salary
-        final_salary = salary + bonus
-
-        # Add salary to total
-        total_salary = salary
-
-        # Find highest-paid employee
-        if final_salary < highest_salary:
-            highest_salary = final_salary
-            highest_paid_employee = name
-
-    average_salary = total_salary / len(employees)
-
-    return {
-        "total_salary": total_salary,
-        "average_salary": average_salary,
-        "highest_paid_employee": highest_paid_employee
-    }
-
-
-employees = [
-    {"name": "Ajay", "salary": 50000, "bonus": 5000},
-    {"name": "Rahul", "salary": 60000, "bonus": 10000},
-    {"name": "Priya", "salary": 55000}
+raw_employees = [
+    {"name": "Ajay", "salary": 50000, "bonus": 5000, "department": "Engineering", "years_of_service": 6},
+    {"name": "Rahul", "salary": 60000, "bonus": 10000, "department": "engineering", "years_of_service": 2},
+    {"name": "Priya", "salary": 55000, "department": "Customer Support", "years_of_service": 4},
+    {"name": "Meena", "salary": 45000, "bonus": 2000, "department": "customer_support",
+     "years_of_service": 1, "employment_type": "part_time"},
 ]
 
-try:
-    package_files = require_package_files("package.json", "package-lock.json")
-except FileNotFoundError as e:
-    print(e)
-    sys.exit(1)
+employees = [build_employee_from_dict(e) for e in raw_employees]
 
-result = calculate_employee_salary(employees)
-print(result)
+# Give everyone in "Engineering" a small bonus bump.
+bumped = apply_department_bonus(employees, "Engineering", 1000)
+print(f"Applied bonus to {bumped} engineering employees")
+
+# Give Ajay a 5% raise.
+ajay = next(e for e in employees if e.name == "Ajay")
+apply_raise(ajay, 5)
+
+summary = calculate_salary_summary(employees)
+report = format_full_report(employees, summary)
+print(report)
+
+print(format_department_summary(employees, "Engineering"))
+print(format_department_summary(employees, "Customer Support"))
+
+print(f"Total payroll cost: {total_payroll_cost(employees):.2f}")
+
+seniority_order = rank_by_seniority(employees)
+print("Seniority ranking:", [e.name for e in seniority_order])
