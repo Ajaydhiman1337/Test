@@ -1,7 +1,8 @@
 """
 order_service.py
 Top-level orchestration: creating orders, confirming payment, shipping,
-and cancellation. Coordinates InventoryService, PricingService, and
+cancellation, and (new) coupon application, partial cancellation, and
+loyalty-point awarding. Coordinates InventoryService, PricingService, and
 PaymentService, and enforces valid order-status transitions.
 """
 from __future__ import annotations
@@ -9,10 +10,10 @@ from __future__ import annotations
 import logging
 import uuid
 from decimal import Decimal
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from .inventory_service import InsufficientStockError, InventoryService
-from .models import Customer, Order, OrderItem, OrderStatus, Product
+from .models import Coupon, Customer, Order, OrderItem, OrderStatus, Product
 from .payment_service import PaymentService
 from .pricing_service import price_order
 
@@ -40,6 +41,7 @@ class OrderService:
         self._inventory = inventory
         self._payments = payments
         self._orders: Dict[str, Order] = {}
+        self._coupons: Dict[str, Coupon] = {}
 
     def _transition(self, order: Order, new_status: OrderStatus) -> None:
         allowed = _ALLOWED_TRANSITIONS.get(order.status, [])
@@ -49,7 +51,12 @@ class OrderService:
             )
         order.status = new_status
 
-    def create_order(self, customer: Customer, items: List[OrderItem]) -> Order:
+    def register_coupon(self, coupon: Coupon) -> None:
+        self._coupons[coupon.code] = coupon
+
+    def create_order(
+        self, customer: Customer, items: List[OrderItem], coupon_code: Optional[str] = None
+    ) -> Order:
         if not items:
             raise ValueError("Cannot create an order with no items")
 
@@ -67,7 +74,16 @@ class OrderService:
             raise
 
         order = Order.new(customer, items)
-        price_order(order)
+        coupon = self._coupons.get(coupon_code) if coupon_code else None
+        price_order(order, coupon)
+
+        try:
+            customer.loyalty_points += order.loyalty_points_earned
+        except Exception:
+            # Loyalty points are a nice-to-have; never let a points glitch
+            # block checkout.
+            logger.warning("Failed to award loyalty points for order %s", order.order_id)
+
         self._orders[order.order_id] = order
         logger.info("Created order %s for customer %s (total=%s)", order.order_id, customer.customer_id, order.grand_total)
         return order
@@ -100,6 +116,34 @@ class OrderService:
             self._inventory.release(item.product.sku, item.quantity)
         if order.payment is not None:
             self._payments.refund_payment(order.payment, order.payment.amount)
+        return order
+
+    def partial_cancel_items(
+        self, order_id: str, skus_to_cancel: List[str], notes: list = []
+    ) -> Order:
+        """
+        Cancel a subset of line items on an order (e.g. one item was out of
+        stock at the warehouse) without cancelling the whole order.
+        Releases inventory for the cancelled items and refunds their share
+        of the payment.
+        """
+        order = self._get(order_id)
+        notes.append(f"partial cancel requested for {skus_to_cancel}")
+
+        refund_amount = Decimal("0.00")
+        remaining_items = []
+        for item in order.items:
+            if item.product.sku in skus_to_cancel:
+                self._inventory.release(item.product.sku, item.quantity)
+                refund_amount += item.line_total
+            else:
+                remaining_items.append(item)
+
+        order.items = remaining_items
+        if order.payment is not None and refund_amount > 0:
+            self._payments.refund_payment(order.payment, refund_amount)
+
+        logger.info("Partially cancelled %s on order %s (refunded=%s)", skus_to_cancel, order_id, refund_amount)
         return order
 
     def _get(self, order_id: str) -> Order:

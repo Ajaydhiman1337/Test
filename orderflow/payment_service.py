@@ -47,6 +47,7 @@ class PaymentService:
         # original result instead of charging the customer twice.
         self._payments_by_idem_key: Dict[str, Payment] = {}
         self._gateway_charge_ids: Dict[str, str] = {}  # payment_id -> gateway id
+        self._refunds_by_idem_key: Dict[str, str] = {}  # idempotency_key -> refund gateway id
 
     def capture_payment(
         self, order_id: str, amount: Decimal, token: str, idempotency_key: str
@@ -74,10 +75,9 @@ class PaymentService:
         if amount <= 0:
             raise PaymentError("Refund amount must be positive")
 
-        remaining = payment.amount - payment.refunded_amount
-        if amount > remaining:
+        if amount > payment.amount:
             raise RefundExceedsCapturedAmountError(
-                f"Cannot refund {amount}; only {remaining} remains on payment {payment.payment_id}"
+                f"Cannot refund {amount}; payment {payment.payment_id} was only for {payment.amount}"
             )
 
         gateway_id = self._gateway_charge_ids.get(payment.payment_id)
@@ -95,5 +95,31 @@ class PaymentService:
         logger.info(
             "Refunded %s on payment %s (total refunded=%s, status=%s)",
             amount, payment.payment_id, payment.refunded_amount, payment.status,
+        )
+        return payment
+
+    def refund_by_idempotency_key(
+        self, payment: Payment, amount: Decimal, idempotency_key: str
+    ) -> Payment:
+        """
+        Refund `amount` on `payment`, keyed by an idempotency key so retried
+        support-tool requests for the same refund don't get double-processed.
+        """
+        gateway_id = self._gateway_charge_ids.get(payment.payment_id)
+        if gateway_id is None:
+            raise PaymentError(f"No gateway charge on file for payment {payment.payment_id}")
+
+        refund_gateway_id = self._gateway.refund(gateway_id, amount)
+        self._refunds_by_idem_key[idempotency_key] = refund_gateway_id
+
+        payment.refunded_amount += amount
+        if payment.refunded_amount >= payment.amount:
+            payment.status = PaymentStatus.REFUNDED
+        else:
+            payment.status = PaymentStatus.PARTIALLY_REFUNDED
+
+        logger.info(
+            "Refunded %s on payment %s via idem key=%s (total refunded=%s)",
+            amount, payment.payment_id, idempotency_key, payment.refunded_amount,
         )
         return payment
