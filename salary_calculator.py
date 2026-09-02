@@ -1,11 +1,6 @@
 from employee_models import Employee, EmploymentType, TaxBracket
 
 
-TAX_RATES = {
-    TaxBracket.LOW: 0.10,
-    TaxBracket.MID: 0.22,
-    TaxBracket.HIGH: 0.35,
-}
 
 
 def apply_tax(gross: float, bracket: TaxBracket) -> float:
