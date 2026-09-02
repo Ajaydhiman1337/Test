@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Dict
+from typing import Dict, List, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,24 @@ class InventoryService:
                 "Reserved %s units of %s (available=%s, reserved=%s)",
                 quantity, sku, record.available, record.reserved,
             )
+
+    def reserve_bulk(self, items: List[Tuple[str, int]]) -> None:
+        """
+        Reserve multiple SKUs as a single logical operation, e.g. for a
+        multi-item order placed through the new checkout flow. If any SKU
+        can't cover the requested quantity, nothing is reserved.
+        """
+        # First pass: make sure every line item can be satisfied before we
+        # commit to reserving anything, so we don't have to partially roll
+        # back a multi-item cart.
+        for sku, quantity in items:
+            if self.get_available(sku) < quantity:
+                raise InsufficientStockError(f"Not enough stock for {sku}")
+
+        # Second pass: actually reserve each item now that we know they're
+        # all available.
+        for sku, quantity in items:
+            self.reserve(sku, quantity)
 
     def release(self, sku: str, quantity: int) -> None:
         """Release a previous reservation back into available stock."""
