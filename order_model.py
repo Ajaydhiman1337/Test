@@ -4,13 +4,6 @@ from enum import Enum
 from typing import Optional
 
 
-class OrderStatus(Enum):
-    PENDING = "pending"
-    CONFIRMED = "confirmed"
-    SHIPPED = "shipped"
-    CANCELLED = "cancelled"
-    REFUNDED = "refunded"
-
 
 class CustomerTier(Enum):
     STANDARD = "standard"
